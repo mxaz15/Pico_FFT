@@ -1,11 +1,12 @@
 #include <Arduino.h>
-//#include <adc_conf.h>
+#include <adc_conf.h>
 #include <stdio.h>
 #include <dma.h>
 #include <adc.h>
 #include <gpio_api.h>
 #include "kiss_fftr.h"
 #include <pwd.h>
+#include <dma_conf.h>
 
 //SAMPLES MACRO
 #define CLOCK_DIV 960
@@ -17,18 +18,18 @@
 // BE CAREFUL: anything over about 9000 here will cause things
 // to silently break. The code will compile and upload, but due
 // to memory issues nothing will work properly
-#define NSAMP 1000
+//#define NSAMP 1000
 
 // globals dma and sample variables
-dma_channel_config cfg;
-uint dma_chan;
+//dma_channel_config cfg;
+//uint dma_chan;
 float freqs[NSAMP];
 
 //Sample function
-void sample(uint8_t *capture_buf);
+//void sample(uint8_t *capture_buf);
 
 //Buffer
-uint8_t cap_buf[NSAMP];
+//uint8_t dma_cap_buf[NSAMP];
 
 //FFT VAR
 kiss_fft_scalar fft_in[NSAMP]; // kiss_fft_scalar is a float
@@ -62,25 +63,11 @@ void setup() {
   // Iniciar puerto serie
   Serial.begin(9600);
   Serial.print("HOLA");
+  iniciar_adc_fifo(ADC0_PIN,ADC0_CHANNEL,CLOCK_DIV);
+  sleep_ms(1000);
+  iniciar_dma();
 
-  //Iniciar adc, dma y fifo
-  // stdio_init_all();
-
-    adc_init();
-    adc_gpio_init(ADC0_PIN);
-    adc_select_input(CAPTURE_CHANNEL);
-    adc_fifo_setup(
-		 true,    // Write each completed conversion to the sample FIFO
-		 true,    // Enable DMA data request (DREQ)
-		 1,       // DREQ (and IRQ) asserted when at least 1 sample present
-		 false,   // We won't see the ERR bit because of 8 bit reads; disable.
-		 true     // Shift each sample to 8 bits when pushing to FIFO
-		 );
-
-  // set sample rate
-  adc_set_clkdiv(CLOCK_DIV);
-
-   sleep_ms(1000);
+  /*
   // Set up the DMA to start transferring data as soon as it appears in FIFO
     uint dma_chan = dma_claim_unused_channel(true);
     cfg = dma_channel_get_default_config(dma_chan);
@@ -93,10 +80,14 @@ void setup() {
     // Pace transfers based on availability of ADC samples
     channel_config_set_dreq(&cfg, DREQ_ADC);
 
+    */
+
     // calculate frequencies of each bin
     float f_max = FSAMP;
     float f_res = f_max / NSAMP;
     for (int i = 0; i < NSAMP; i++) {freqs[i] = f_res*i;}
+
+  
 
     //PWM config
     //Gpio como pwm
@@ -117,15 +108,35 @@ void setup() {
 // the loop routine runs over and over again forever:
 void loop() {
 
-    sample(cap_buf);
+  sample(dma_cap_buf);
+  /*
+  
+  
+  //Meter dentro de una funcion
+  adc_fifo_drain();
+  adc_run(false);
+      
+  dma_channel_configure(dma_chan, &dma_cfg,
+			dma_cap_buf,    // dst
+			&adc_hw->fifo,  // src
+			NSAMP,          // transfer count
+			true            // start immediately
+			);
 
+  //gpio_put(LED_PIN, 1);
+  adc_run(true);
+  dma_channel_wait_for_finish_blocking(dma_chan);
+  //gpio_put(LED_PIN, 0);
 
+  */
+
+  
     // fill fourier transform input while subtracting DC component
     uint64_t sum = 0;
-    for (int i=0;i<NSAMP;i++) {sum+=cap_buf[i];}
+    for (int i=0;i<NSAMP;i++) {sum+=dma_cap_buf[i];}
     float avg = (float)sum/NSAMP;
 
-    for (int i=0;i<NSAMP;i++) {fft_in[i]=(float)cap_buf[i]-avg;}
+    for (int i=0;i<NSAMP;i++) {fft_in[i]=(float)dma_cap_buf[i]-avg;}
 
     // compute fast fourier transform
     kiss_fftr(cfg_k , fft_in, fft_out);
@@ -154,7 +165,7 @@ void loop() {
   //Uncomment to print
   for(int i=0; i<NSAMP; i++)
   {
-    //Serial.print(cap_buf[i]);
+    //Serial.print(dma_cap_buf[i]);
     Serial.print("Freq:");
     Serial.println(max_freq);
   }
@@ -165,6 +176,7 @@ void loop() {
 
 }
 
+/*
 //Obtener NSAMP a un frec FSAMP
   void sample(uint8_t *capture_buf) {
   adc_fifo_drain();
@@ -181,4 +193,5 @@ void loop() {
   adc_run(true);
   dma_channel_wait_for_finish_blocking(dma_chan);
   //gpio_put(LED_PIN, 0);
-}
+}*/
+

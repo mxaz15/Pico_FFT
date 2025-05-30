@@ -1,5 +1,4 @@
 #include <adc_conf.h>
-#include <dma.h>
 
 void iniciar_adc (int gpio_num)
 {
@@ -32,6 +31,24 @@ float leer_temp ( int channel)
         float temp_voltage = adc_raw_temp * (3.3f / 4095.0f);
         float temperature = 27 - (temp_voltage - 0.706) / 0.001721;
         return temperature;
+}
+
+
+void iniciar_adc_fifo (int gpio, int channel, int clk_div)
+{
+    adc_init();
+    adc_gpio_init(gpio);
+    adc_select_input(channel);
+    adc_fifo_setup(
+		 true,    // Write each completed conversion to the sample FIFO
+		 true,    // Enable DMA data request (DREQ)
+		 1,       // DREQ (and IRQ) asserted when at least 1 sample present
+		 false,   // We won't see the ERR bit because of 8 bit reads; disable.
+		 true     // Shift each sample to 8 bits when pushing to FIFO
+		 );
+
+  // set sample rate
+  adc_set_clkdiv(clk_div);
 }
 
 
