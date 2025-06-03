@@ -4,171 +4,129 @@
 #include <dma.h>
 #include <adc.h>
 #include <gpio_api.h>
-#include "kiss_fftr.h"
 #include <pwd.h>
 #include <dma_conf.h>
+#include <fft_cal.h>
+#include "hardware/gpio.h"
+#include <pdm_microphone.h>
+
+
+// ADC'S MACRO
+#define ADC0_CHANNEL 0
+#define ADC0_PIN 26
+#define CLK_MIC_PIN 20
 
 //SAMPLES MACRO
 #define CLOCK_DIV 960
-#define FSAMP 50000
-// Channel 0 is GPIO26
-#define CAPTURE_CHANNEL 0
-#define LED_PIN 25
 
-// BE CAREFUL: anything over about 9000 here will cause things
-// to silently break. The code will compile and upload, but due
-// to memory issues nothing will work properly
-//#define NSAMP 1000
-
-// globals dma and sample variables
-//dma_channel_config cfg;
-//uint dma_chan;
-float freqs[NSAMP];
-
-//Sample function
-//void sample(uint8_t *capture_buf);
-
-//Buffer
-//uint8_t dma_cap_buf[NSAMP];
-
-//FFT VAR
-kiss_fft_scalar fft_in[NSAMP]; // kiss_fft_scalar is a float
-kiss_fft_cpx fft_out[NSAMP];
-kiss_fftr_cfg cfg_k = kiss_fftr_alloc(NSAMP,false,0,0);
+//PDM_MACRO
+#define PDM_ZISE_BUF 1000
+#define PDM_RATE 8000
 
 
- // Assuming a custom pico_fft library
-#define LED_MATRIZ 25
-#define BUZZER 22
-#define CHANNEL_TEMP 4
-#define ADC0_CHANNEL 0
-#define ADC1_CHANNEL 1
-#define ADC1_PIN 27
-#define ADC0_PIN 26
-#define CLK_MIC_PIN 20
-float temperature;
-float adc0_val;
-float adc1_val;
+//Delay variables
 int time_now = 0;
 int delayMS = 2000;
 int time_refresh = 0;
 
+//PDM CONFIG
 
+// configuration
+const struct pdm_microphone_config config = {
+  .gpio_data = 20,
+  .gpio_clk = 21,
+  .pio = pio0,
+  .pio_sm = 0,
+  .sample_rate = PDM_RATE,
+  .sample_buffer_size = PDM_ZISE_BUF,
+};
 
+// variables
+int16_t sample_buffer[PDM_ZISE_BUF];
 
-
+// callback functions
+void on_pdm_samples_ready();
+void on_usb_microphone_tx_ready();
+float calculate_mean(int16_t* values, int count);
+float normalized_rms(int16_t* values,  int count);
+//PDM_BUF
+int samples_read = 0;
 // the setup routine runs once when you press reset:
 void setup() {
 
-  // Iniciar puerto serie
-  Serial.begin(9600);
-  Serial.print("HOLA");
+// initialize and start the PDM microphone
+  pdm_microphone_init(&config);
+  pdm_microphone_set_samples_ready_handler(on_pdm_samples_ready);
+  pdm_microphone_start();
+
   iniciar_adc_fifo(ADC0_PIN,ADC0_CHANNEL,CLOCK_DIV);
   sleep_ms(1000);
   iniciar_dma();
-
-  /*
-  // Set up the DMA to start transferring data as soon as it appears in FIFO
-    uint dma_chan = dma_claim_unused_channel(true);
-    cfg = dma_channel_get_default_config(dma_chan);
-
-    // Reading from constant address, writing to incrementing byte addresses
-    channel_config_set_transfer_data_size(&cfg, DMA_SIZE_8);
-    channel_config_set_read_increment(&cfg, false);
-    channel_config_set_write_increment(&cfg, true);
-
-    // Pace transfers based on availability of ADC samples
-    channel_config_set_dreq(&cfg, DREQ_ADC);
-
-    */
-
-    // calculate frequencies of each bin
-    float f_max = FSAMP;
-    float f_res = f_max / NSAMP;
-    for (int i = 0; i < NSAMP; i++) {freqs[i] = f_res*i;}
-
-  
-
-    //PWM config
-    //Gpio como pwm
-    gpio_set_function(CLK_MIC_PIN,GPIO_FUNC_PWM);
-    //Ciclo de pwm
-    uint slice_num = pwm_gpio_to_slice_num(CLK_MIC_PIN);
-    //Configurar
-    pwm_config conf_pwm = pwm_get_default_config();
-    //Clk div
-    pwm_config_set_clkdiv(&conf_pwm, 4.f);
-    pwm_init(slice_num,PWM_CHAN_A,&conf_pwm, true);
-    //Ciclo de trabajo
-    pwm_set_chan_level(slice_num, PWM_CHAN_A,32767);
-
+  int_fft_bens();
 
 }
 
 // the loop routine runs over and over again forever:
-void loop() {
+void loop() 
+{
 
   sample(dma_cap_buf);
-  /*
-  
-  
-  //Meter dentro de una funcion
-  adc_fifo_drain();
-  adc_run(false);
-      
-  dma_channel_configure(dma_chan, &dma_cfg,
-			dma_cap_buf,    // dst
-			&adc_hw->fifo,  // src
-			NSAMP,          // transfer count
-			true            // start immediately
-			);
-
-  //gpio_put(LED_PIN, 1);
-  adc_run(true);
-  dma_channel_wait_for_finish_blocking(dma_chan);
-  //gpio_put(LED_PIN, 0);
-
-  */
-
-  
-    // fill fourier transform input while subtracting DC component
-    uint64_t sum = 0;
-    for (int i=0;i<NSAMP;i++) {sum+=dma_cap_buf[i];}
-    float avg = (float)sum/NSAMP;
-
-    for (int i=0;i<NSAMP;i++) {fft_in[i]=(float)dma_cap_buf[i]-avg;}
-
-    // compute fast fourier transform
-    kiss_fftr(cfg_k , fft_in, fft_out);
-    
-    // compute power and calculate max freq component
-    float max_power = 0;
-    int max_idx = 0;
-    // any frequency bin over NSAMP/2 is aliased (nyquist sampling theorum)
-    for (int i = 0; i < NSAMP/2; i++) 
-    {
-      float power = fft_out[i].r*fft_out[i].r+fft_out[i].i*fft_out[i].i;
-      if (power>max_power) {
-	    max_power=power;
-	    max_idx = i;
-      }
-    }
-
-    float max_freq = freqs[max_idx];
-
+  float f_result_adc = calc_fft(dma_cap_buf);
+  float f_result_pdm = calc_fft_PDM(sample_buffer);
 
   time_now = millis();
   if(time_now - time_refresh > delayMS )
   {
   time_refresh = time_now;
-  
-  //Uncomment to print
+
+  /* ---DMA PRINT--- */
+  /*
   for(int i=0; i<NSAMP; i++)
   {
     //Serial.print(dma_cap_buf[i]);
-    Serial.print("Freq:");
-    Serial.println(max_freq);
+
+  }*/
+
+  /* ---FFT ADC PRINT--- */
+  /*
+  Serial.print("Freq:");
+  Serial.println(f_result_adc);
+  */
+
+  /* ---FFT PDM PRINT--- */
+  /*
+  Serial.print("Freq:");
+  Serial.println(f_result_pdm);
+  */
+  
+
+
+  /*---PDM PRINT --- */
+  
+  //RMS
+  // store and clear the samples read from the callback
+  if (samples_read > 0) {
+        float magnitude = normalized_rms(sample_buffer, samples_read);
+       Serial.print("Magnitude: ");
+       Serial.println(magnitude);
+    } else {
+        Serial.print("Warning: No samples read.\n");
+    }
+
+
+/*
+//Values
+  int sample_count = samples_read;
+  samples_read = 0;
+        
+  // loop through any new collected samples
+  for (int i = 0; i < sample_count; i++) {
+    Serial.print("MIC:");
+    Serial.println(sample_buffer[i]);
+    sleep_ms(10);
   }
+*/
+
   }
 
 
@@ -176,22 +134,31 @@ void loop() {
 
 }
 
-/*
-//Obtener NSAMP a un frec FSAMP
-  void sample(uint8_t *capture_buf) {
-  adc_fifo_drain();
-  adc_run(false);
-      
-  dma_channel_configure(dma_chan, &cfg,
-			capture_buf,    // dst
-			&adc_hw->fifo,  // src
-			NSAMP,          // transfer count
-			true            // start immediately
-			);
 
-  //gpio_put(LED_PIN, 1);
-  adc_run(true);
-  dma_channel_wait_for_finish_blocking(dma_chan);
-  //gpio_put(LED_PIN, 0);
-}*/
+void on_pdm_samples_ready()
+{
+  // Callback from library when all the samples in the library
+  // internal sample buffer are ready for reading.
+  // Read new samples into local buffer.
+  samples_read = pdm_microphone_read(sample_buffer, PDM_ZISE_BUF);
+}
 
+// Function to calculate the mean of values
+float calculate_mean(int16_t* values, int count) {
+    long sum_val = 0;
+    for (int i = 0; i < count; ++i) {
+        sum_val += values[i];
+    }
+    return (float)(sum_val) / count;
+}
+
+// Function to calculate normalized RMS
+float normalized_rms(int16_t* values,  int count) {
+    float minbuf = calculate_mean(values, count);
+    float samples_sum_sq = 0.0f;
+    for (int i = 0; i < count; ++i) {
+        float sample = static_cast<float>(values[i] - minbuf);
+        samples_sum_sq += sample * sample;
+    }
+    return std::sqrt(samples_sum_sq / count);
+}
