@@ -2,6 +2,7 @@
 float f_max = FSAMP;
 float f_res = f_max / NSAMP;
 float freqs[NSAMP];
+
 //FFT VAR
 kiss_fft_scalar fft_in[NSAMP]; // kiss_fft_scalar is a float
 kiss_fft_cpx fft_out[NSAMP];
