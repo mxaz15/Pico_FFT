@@ -9,6 +9,7 @@
 #include <fft_cal.h>
 #include "hardware/gpio.h"
 #include <pdm_microphone.h>
+#include <gpio_conf.h>
 //CCONTROL VAR
 #define DMA_VAL_MIN 50
 #define FREQ_MIN 400
@@ -37,7 +38,13 @@ int time_refresh = 0;
 //PDM_MACRO
 #define PDM_ZISE_BUF 1000
 #define PDM_RATE 8000
-
+//GPIO MACROS
+#define GPIO_PASS 18
+#define GPIO_NG 17
+#define GPIO_OUT 1
+#define GPIO_IN 0
+#define GPIO_HIGH 1
+#define GPIO_LOW 0
 // variables
 int16_t sample_buffer[PDM_ZISE_BUF];
 
@@ -46,6 +53,7 @@ void on_pdm_samples_ready();
 float calcularPromedio(uint8_t* arr, int size);
 //PDM_BUF
 int samples_read = 0;
+
 // the setup routine runs once when you press reset:
 void setup() {
   //Initialize ADC
@@ -57,6 +65,9 @@ void setup() {
   //Initialize FFT
   int_fft_bens();
   sleep_ms(100);
+  //Initialize gpio
+  gpio_initialize(GPIO_PASS,GPIO_OUT);
+  gpio_initialize(GPIO_NG,GPIO_OUT);
 
 }
 
@@ -100,8 +111,14 @@ void loop()
       }else{ pass = false; }
   
   if(pass == true ){
+   gpio_write(GPIO_PASS,GPIO_HIGH);
+    sleep_ms(5000);
+    gpio_write(GPIO_PASS,GPIO_LOW);
     Serial.println("Resultado: PASS");
   }else{
+    gpio_write(GPIO_NG, GPIO_HIGH);
+    sleep_ms(5000);
+    gpio_write(GPIO_PASS,GPIO_LOW);
     Serial.println("Resultado: NG");
   }
 
