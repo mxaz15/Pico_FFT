@@ -10,7 +10,7 @@ void gpio_write(int pin, int state){
     digitalWrite(pin, state);
 }
 
-void gpio_read(int pin)
+int gpio_read(int pin)
 {
-    digitalRead(pin);
+    return (int) digitalRead(pin);
 }

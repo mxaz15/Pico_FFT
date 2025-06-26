@@ -16,12 +16,22 @@
 #define FREQ_MAX 1000
 #define X_CONT_MIN 10
 #define X_TIME_MIN 3000
+#define X_CONT_TEST 3
+#define STATE_0 0
+#define STATE_1 1
+#define STATE_2 2
+#define STATE_3 3
+#define SENSOR_HIGH 1
+#define SENSOR_LOW 0
 float fft_result=0;
 uint8_t f_min_cont=0;
 uint8_t f_max_cont=0;
 bool pass = false;
 bool ng = false;
-
+int testos_cnt = 0;
+//State control machine
+int state_control = STATE_3;
+int sensor_state = 0;
 
 // ADC'S MACRO
 #define ADC0_CHANNEL 0
@@ -34,13 +44,16 @@ bool ng = false;
 //Delay variables
 int time_now = 0;
 int delayMS = 5000;
-int time_refresh = 0;
+int last_time = 0;
 //PDM_MACRO
 #define PDM_ZISE_BUF 1000
 #define PDM_RATE 8000
 //GPIO MACROS
 #define GPIO_PASS 18
 #define GPIO_NG 17
+#define GPIO_SENSOR 16
+#define GPIO_TESTEANDO 9
+#define GPIO_ESPERANDO 8
 #define GPIO_OUT 1
 #define GPIO_IN 0
 #define GPIO_HIGH 1
@@ -68,6 +81,9 @@ void setup() {
   //Initialize gpio
   gpio_initialize(GPIO_PASS,GPIO_OUT);
   gpio_initialize(GPIO_NG,GPIO_OUT);
+  gpio_initialize(GPIO_TESTEANDO,GPIO_OUT);
+  gpio_initialize(GPIO_ESPERANDO,GPIO_OUT);
+  gpio_initialize(GPIO_SENSOR,GPIO_IN);
 
 }
 
@@ -76,70 +92,131 @@ void loop()
 {
 
    //Testing code
-
-  //Start to clock the time
-  //The signal must be present at least X_CONT_MIN during X_TIME_MIN
-  Serial.println("Iniciando test...");
-  time_now = millis();
-  time_refresh = time_now;
-  while (time_now - time_refresh < X_TIME_MIN)
+   switch (state_control)
+   {
+  
+  case STATE_0:
+  //Read sensor
+  sensor_state = gpio_read(GPIO_SENSOR);
+  if (sensor_state == SENSOR_HIGH)
   {
-      sample(dma_cap_buf);
-      fft_result = calc_fft(dma_cap_buf);
-      float prom_dma = calcularPromedio( dma_cap_buf, NSAMP );
-      if (prom_dma > DMA_VAL_MIN )
-      {
-        //Check if maximium and minumium frequency are present 
-        if(fft_result == FREQ_MIN){ f_min_cont++;}
-        if(fft_result == FREQ_MAX){ f_max_cont++;}
-        //Serial.println(f_max_cont);
-        //sleep_ms(1000);
+
+    state_control = STATE_1;
+    Serial.println("To S1...");
+    
+  }
+  else
+  {
+    state_control = STATE_0;
+  }
+  
+  break;
+
+  case STATE_1:
+  gpio_write(GPIO_ESPERANDO, GPIO_LOW); //Turn Waiting LED OFF
+  gpio_write(GPIO_TESTEANDO, GPIO_HIGH); //Turn Testing LED ON
+  state_control = STATE_2;
+  last_time = millis();
+  Serial.println("To S2...");
+
+  break;
+
+   //STATE2
+    case STATE_2:
+   
+    //Start to clock the time
+    //The signal must be present at least X_CONT_MIN during X_TIME_MIN
+    //Serial.println("Iniciando test...");
+    time_now = millis();    
+    while (time_now > last_time + X_TIME_MIN)
+    {
+
+        last_time = millis();
+        Serial.println("Iniciando test...");
+        sample(dma_cap_buf);
+        fft_result = calc_fft(dma_cap_buf);
+        float prom_dma = calcularPromedio( dma_cap_buf, NSAMP );
+        testos_cnt ++; //testing registers.
+        if (prom_dma > DMA_VAL_MIN )
+        {
+          //Check if maximium and minumium frequency are present 
+          if(fft_result == FREQ_MIN){ f_min_cont++;}
+          if(fft_result == FREQ_MAX){ f_max_cont++;}
+        
+        }      
+        
+    
+    }
+
+    // Check if bouth frequency were detected
+        if(f_min_cont > X_CONT_MIN && f_max_cont > X_CONT_MIN)
+        {
+          pass = true;
+          f_max_cont = 0;
+          f_min_cont = 0;
+          
+        }
+        else
+        {
+          pass = false;
+        }
+
       
+    if(pass == true ){
+    gpio_write(GPIO_PASS,GPIO_HIGH);
+      sleep_ms(5000);
+      gpio_write(GPIO_PASS,GPIO_LOW);
+      Serial.println("Resultado: PASS");
+    }else{
+      gpio_write(GPIO_NG, GPIO_HIGH);
+      sleep_ms(5000);
+      gpio_write(GPIO_NG,GPIO_LOW);
+      Serial.println("Resultado: NG");
+    }
+
+    //Check if the counter register achive the max value the test wil be finished
+
+    if( testos_cnt > X_CONT_TEST)
+      {
+        //Move to state 3 and wait for an other text
+        testos_cnt = 0;
+        state_control = STATE_3;
+        Serial.println("To S3...");
+      }else{
+        // Keep in state 2 and test again
+        state_control = STATE_2;
       }
 
-      
-      time_now = millis();
 
-  
+
+    break;
+
+   //STATE3
+   case STATE_3:
+   //Turn "TESTEANDO_LED" off
+   //Turn "ESPERANDO_LED" on
+
+   gpio_write(GPIO_TESTEANDO, GPIO_LOW);
+   gpio_write(GPIO_ESPERANDO, GPIO_HIGH);
+   state_control = STATE_0;
+   Serial.println("To S0...");
+   sleep_ms(100);
+   break;
+
+  default:
+  //Default try to return to the state 0
+  gpio_write(GPIO_TESTEANDO, GPIO_HIGH);
+  gpio_write(GPIO_ESPERANDO, GPIO_HIGH);
+  sleep_ms(200);
+  gpio_write(GPIO_TESTEANDO,GPIO_LOW);  
+  sleep_ms(50);
+  gpio_write(GPIO_ESPERANDO,GPIO_LOW);
+  state_control = STATE_0;
+  break;
+
   }
 
-      if(f_max_cont > X_CONT_MIN && f_min_cont > X_CONT_MIN)
-      {
-        pass = true;
-        f_max_cont = 0;
-        
-      }else{ pass = false; }
   
-  if(pass == true ){
-   gpio_write(GPIO_PASS,GPIO_HIGH);
-    sleep_ms(5000);
-    gpio_write(GPIO_PASS,GPIO_LOW);
-    Serial.println("Resultado: PASS");
-  }else{
-    gpio_write(GPIO_NG, GPIO_HIGH);
-    sleep_ms(5000);
-    gpio_write(GPIO_PASS,GPIO_LOW);
-    Serial.println("Resultado: NG");
-  }
-
-
-
-  /*
-  //Actual time to wait and print
-  time_now = millis();
-  if(time_now - time_refresh > delayMS )
-  {
-    //Last time register
-    time_refresh = time_now;
-    //Print
-    //Serial.print("Freq:");
-    //Serial.println(f_result_adc);
-
- 
-  
-  }
-    */
-
 
 }
 
