@@ -10,17 +10,20 @@
 #include "hardware/gpio.h"
 #include <pdm_microphone.h>
 #include <gpio_conf.h>
+//DEBUG
+//#define DEBUG
 //CCONTROL VAR
 #define DMA_VAL_MIN 50
 #define FREQ_MIN 400
 #define FREQ_MAX 1000
 #define X_CONT_MIN 10
-#define X_TIME_MIN 3000
+#define X_TIME_MIN 1000
 #define X_CONT_TEST 3
 #define STATE_0 0
 #define STATE_1 1
 #define STATE_2 2
 #define STATE_3 3
+#define STATE_4 4
 #define SENSOR_HIGH 1
 #define SENSOR_LOW 0
 float fft_result=0;
@@ -91,10 +94,10 @@ void setup() {
 void loop() 
 {
 
-   //Testing code
+   //STATE MACHINE CONTROL
    switch (state_control)
    {
-  
+  //STATE_0: WAITNG AND READING SENSOR
   case STATE_0:
   //Read sensor
   sensor_state = gpio_read(GPIO_SENSOR);
@@ -102,26 +105,29 @@ void loop()
   {
 
     state_control = STATE_1;
+    #ifdef DEBUG
     Serial.println("To S1...");
+    #endif
     
   }
   else
   {
     state_control = STATE_0;
-  }
-  
+  }  
   break;
 
+  //STATE_1: WAITING AND TESTING LED
   case STATE_1:
   gpio_write(GPIO_ESPERANDO, GPIO_LOW); //Turn Waiting LED OFF
   gpio_write(GPIO_TESTEANDO, GPIO_HIGH); //Turn Testing LED ON
   state_control = STATE_2;
   last_time = millis();
+  #ifdef DEBUG
   Serial.println("To S2...");
-
+  #endif
   break;
 
-   //STATE2
+   //STATE2: FFT and Analysis
     case STATE_2:
    
     //Start to clock the time
@@ -132,7 +138,9 @@ void loop()
     {
 
         last_time = millis();
+        #ifdef DEBUG
         Serial.println("Iniciando test...");
+        #endif
         sample(dma_cap_buf);
         fft_result = calc_fft(dma_cap_buf);
         float prom_dma = calcularPromedio( dma_cap_buf, NSAMP );
@@ -160,28 +168,18 @@ void loop()
         {
           pass = false;
         }
-
-      
-    if(pass == true ){
-    gpio_write(GPIO_PASS,GPIO_HIGH);
-      sleep_ms(5000);
-      gpio_write(GPIO_PASS,GPIO_LOW);
-      Serial.println("Resultado: PASS");
-    }else{
-      gpio_write(GPIO_NG, GPIO_HIGH);
-      sleep_ms(5000);
-      gpio_write(GPIO_NG,GPIO_LOW);
-      Serial.println("Resultado: NG");
-    }
-
-    //Check if the counter register achive the max value the test wil be finished
+        
+        //Check if the counter register achive the max value the test wil be finished
 
     if( testos_cnt > X_CONT_TEST)
       {
-        //Move to state 3 and wait for an other text
+        //Move to state 3 and wait for an other test
         testos_cnt = 0;
         state_control = STATE_3;
+        #ifdef DEBUG
         Serial.println("To S3...");
+        #endif
+      
       }else{
         // Keep in state 2 and test again
         state_control = STATE_2;
@@ -191,16 +189,44 @@ void loop()
 
     break;
 
+    //STATE_3 : Control relay
+    case STATE_3:
+
+      if(pass == true ){
+      gpio_write(GPIO_PASS,GPIO_HIGH);
+      sleep_ms(5000);
+      gpio_write(GPIO_PASS,GPIO_LOW);
+      #ifdef DEBUG
+      Serial.println("Resultado: PASS");
+      #endif
+      }else{
+      gpio_write(GPIO_NG, GPIO_HIGH);
+      sleep_ms(5000);
+      gpio_write(GPIO_NG,GPIO_LOW);
+      #ifdef DEBUG
+      Serial.println("Resultado: NG");
+      #endif
+      }
+      state_control = STATE_4;
+      #ifdef DEBUG
+      Serial.println("To S4...");
+      sleep_ms(100);
+      #endif
+
+    break;
+
    //STATE3
-   case STATE_3:
+   case STATE_4:
    //Turn "TESTEANDO_LED" off
    //Turn "ESPERANDO_LED" on
-
    gpio_write(GPIO_TESTEANDO, GPIO_LOW);
    gpio_write(GPIO_ESPERANDO, GPIO_HIGH);
    state_control = STATE_0;
+   #ifdef DEBUG
    Serial.println("To S0...");
    sleep_ms(100);
+   #endif
+
    break;
 
   default:
