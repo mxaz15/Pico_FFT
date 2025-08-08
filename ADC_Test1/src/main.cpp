@@ -13,15 +13,16 @@
 //DEBUG
 //#define DEBUG
 //#define DEB_FFT
+#define DEB_FREQ
 //#define DEB_DMA
-//#define DEB_RESULT
+#define DEB_RESULT
 //CCONTROL VAR
-#define DMA_VAL_MIN 30
-#define FREQ_MIN 400
-#define FREQ_MAX 1000
+#define DMA_VAL_MIN 20 //Minumium acptable value of ADC
+#define FREQ_MIN 400  //Frequency  to be detected
+#define FREQ_MAX 1000 //Frequency to be detected
 #define X_CONT_MIN 2 //The frequency must be present at least X_CONT_MIN
-#define X_TIME_MIN 500
-#define X_CONT_TEST 10
+#define X_TIME_MIN 400 //Reapete the test each 400ms
+#define X_CONT_TEST 8    //How many times the test is reapeted
 //STATES
 #define STATE_0 0
 #define STATE_1 1
@@ -154,6 +155,13 @@ void loop()
         fft_result = calc_fft(dma_cap_buf);
         prom_dma = calcularPromedio( dma_cap_buf, NSAMP );
         testos_cnt ++; //testing registers.
+
+        //Debug DMA
+        #ifdef DEB_DMA
+        Serial.print("DMA: ");
+        Serial.println(prom_dma);
+        sleep_ms(10);
+        #endif
         
         if (prom_dma > DMA_VAL_MIN )
         {
@@ -162,11 +170,19 @@ void loop()
           if(fft_result == FREQ_MAX){ f_max_cont++;}
         
         }
+        //Debug FFT counter
         #ifdef DEB_FFT
         Serial.println("F_C");
         Serial.println(f_min_cont);
         Serial.println(f_max_cont);
-        sleep_ms(20);
+        sleep_ms(10);
+        #endif
+
+        //Debug FFT Freq
+        #ifdef DEB_FREQ
+        Serial.print("F: ");
+        Serial.println(fft_result);
+        sleep_ms(10);
         #endif
        
         
@@ -192,6 +208,8 @@ void loop()
       {
         //Move to state 3 and wait for an other test
         testos_cnt = 0;
+        f_max_cont = 0;
+        f_min_cont = 0;
         state_control = STATE_3;
         #ifdef DEBUG
         Serial.println("To S3...");
@@ -210,13 +228,20 @@ void loop()
     case STATE_3:
 
       if(pass == true ){
-      gpio_write(GPIO_PASS,GPIO_HIGH);
-      sleep_ms(5000);
-      gpio_write(GPIO_PASS,GPIO_LOW);
+      //Debug print PASS
       #ifdef DEB_RESULT
       Serial.println("Resultado: PASS");
       #endif
+      //Turn on PASS GPIO
+      gpio_write(GPIO_PASS,GPIO_HIGH);
+      sleep_ms(5000);
+      gpio_write(GPIO_PASS,GPIO_LOW);
       }else{
+      //Debug print NG
+      #ifdef DEB_RESULT
+      Serial.println("Resultado: NG");
+      #endif
+      //Turn on NG GPIO
       gpio_write(GPIO_NG, GPIO_HIGH);
       sleep_ms(5000);
       gpio_write(GPIO_NG,GPIO_LOW);
