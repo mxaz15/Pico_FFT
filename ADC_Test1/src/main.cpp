@@ -10,6 +10,7 @@
 #include "hardware/gpio.h"
 #include <pdm_microphone.h>
 #include <gpio_conf.h>
+#include <sensor.hpp>
 //DEBUG
 //#define DEBUG
 //#define DEB_FFT
@@ -17,12 +18,14 @@
 //#define DEB_DMA
 #define DEB_RESULT
 //CCONTROL VAR
-#define DMA_VAL_MIN 20 //Minumium acptable value of ADC
-#define FREQ_MIN 400  //Frequency  to be detected
-#define FREQ_MAX 1000 //Frequency to be detected
-#define X_CONT_MIN 2 //The frequency must be present at least X_CONT_MIN
-#define X_TIME_MIN 400 //Reapete the test each 400ms
-#define X_CONT_TEST 8    //How many times the test is reapeted
+#define TIME_OUT_ON   5000       //How many time the output will be activated. 
+#define DMA_VAL_MIN   20        //Minumium acptable value of ADC
+#define FREQ_MIN      400      //Frequency  to be detected
+#define FREQ_MAX      1000    //Frequency to be detected
+#define X_CONT_MIN    2      //The frequency must be present at least X_CONT_MIN
+#define X_TIME_MIN    400   //Reapete the test each 400ms
+#define X_CONT_TEST   20   //How many times the test is reapeted
+
 //STATES
 #define STATE_0 0
 #define STATE_1 1
@@ -31,19 +34,7 @@
 #define STATE_4 4
 //SENSORS
 #define SENSOR_HIGH 1
-#define SENSOR_LOW 0
-//FFT_VAR
-float prom_dma = 0;
-float fft_result=0;
-uint8_t f_min_cont=0;
-uint8_t f_max_cont=0;
-bool pass = false;
-bool ng = false;
-int testos_cnt = 0;
-//State control machine
-int state_control = STATE_3;
-int sensor_state = 0;
-
+#define SENSOR_LOW  0
 // ADC'S MACRO
 #define ADC0_CHANNEL 0
 #define ADC0_PIN 26
@@ -52,10 +43,6 @@ int sensor_state = 0;
 //SAMPLES MACRO
 #define CLOCK_DIV 960
 
-//Delay variables
-int time_now = 0;
-int delayMS = 5000;
-int last_time = 0;
 //PDM_MACRO
 #define PDM_ZISE_BUF 1000
 #define PDM_RATE 8000
@@ -69,6 +56,26 @@ int last_time = 0;
 #define GPIO_IN 0
 #define GPIO_HIGH 1
 #define GPIO_LOW 0
+
+//FFT_VAR
+float prom_dma = 0;
+float fft_result = 0;
+uint8_t f_min_cont = 0;
+uint8_t f_max_cont=0;
+bool pass = false;
+bool ng = false;
+int testos_cnt = 0;
+//State control machine
+int state_control = STATE_3;
+int sensor_state = 0;   //Store the last sensor state
+int test_on = false;      //Flag to know if the test is active
+
+//Delay variables
+int time_now = 0;
+int delayMS = 5000;
+int last_time_retest = 0;  //
+int time_off_output = 0; //Time counter to turn off outpus relay
+
 // variables
 int16_t sample_buffer[PDM_ZISE_BUF];
 
@@ -107,10 +114,18 @@ void loop()
    {
   //STATE_0: WAITNG AND READING SENSOR
   case STATE_0:
-  //Read sensor
-  sensor_state = gpio_read(GPIO_SENSOR);
-  if (sensor_state == SENSOR_HIGH)
+  //check if it´s time to turn output off
+  time_now = millis();
+  if(time_now > time_off_output + TIME_OUT_ON )
   {
+    gpio_write(GPIO_PASS, GPIO_LOW);
+    gpio_write(GPIO_NG, GPIO_LOW);
+  }
+  //Read sensor
+  sensor_state = Sensor_sm (GPIO_SENSOR);
+  if (sensor_state == SENSOR_HIGH && test_on == false )
+  {
+    //If a TV was detected move to STATE1
 
     state_control = STATE_1;
     #ifdef DEBUG
@@ -124,28 +139,31 @@ void loop()
   }  
   break;
 
-  //STATE_1: WAITING AND TESTING LED
+  //STATE_1: Normalice and prepare for a new test
   case STATE_1:
-  gpio_write(GPIO_ESPERANDO, GPIO_LOW); //Turn Waiting LED OFF
+  //Normalice output before start a new test.
+  gpio_write(GPIO_PASS, GPIO_LOW);          //Turn Pass Relay OFF
+  gpio_write(GPIO_NG, GPIO_LOW);           //Turn NG Relay OFF
+  gpio_write(GPIO_ESPERANDO, GPIO_LOW);   //Turn Waiting LED OFF
   gpio_write(GPIO_TESTEANDO, GPIO_HIGH); //Turn Testing LED ON
+  test_on = true;                       //Flag that indicate the test was started.    
   state_control = STATE_2;
-  last_time = millis();
   #ifdef DEBUG
   Serial.println("To S2...");
   #endif
   break;
 
-   //STATE2: FFT and Analysis
+   //STATE2: Lunch the teste, verify Amplitud (Using DMA) and frequency (Using FFT)
     case STATE_2:
    
     //Start to clock the time
     //The signal must be present at least X_CONT_MIN during X_TIME_MIN
-    //Serial.println("Iniciando test...");
+
     time_now = millis();    
-    while (time_now > last_time + X_TIME_MIN)
+    while (time_now > last_time_retest + X_TIME_MIN)
     {
 
-        last_time = millis();
+        last_time_retest = millis();
 
         #ifdef DEBUG
         Serial.println("Iniciando test...");
@@ -206,11 +224,12 @@ void loop()
 
     if( testos_cnt > X_CONT_TEST || pass == true ) 
       {
-        //Move to state 3 and wait for an other test
+        //Reset variables, move to state 3 and wait for an other test
         testos_cnt = 0;
         f_max_cont = 0;
         f_min_cont = 0;
         state_control = STATE_3;
+        test_on = false;
         #ifdef DEBUG
         Serial.println("To S3...");
         #endif
@@ -224,7 +243,7 @@ void loop()
 
     break;
 
-    //STATE_3 : Control relay
+    //STATE_3 : Once the test is finiched,  the output states are changed.
     case STATE_3:
 
       if(pass == true ){
@@ -234,8 +253,6 @@ void loop()
       #endif
       //Turn on PASS GPIO
       gpio_write(GPIO_PASS,GPIO_HIGH);
-      sleep_ms(5000);
-      gpio_write(GPIO_PASS,GPIO_LOW);
       }else{
       //Debug print NG
       #ifdef DEB_RESULT
@@ -243,12 +260,11 @@ void loop()
       #endif
       //Turn on NG GPIO
       gpio_write(GPIO_NG, GPIO_HIGH);
-      sleep_ms(5000);
-      gpio_write(GPIO_NG,GPIO_LOW);
       #ifdef DEB_RESULT
       Serial.println("Resultado: NG");
       #endif
       }
+      time_off_output = millis();
       state_control = STATE_4;
       #ifdef DEBUG
       Serial.println("To S4...");
@@ -257,7 +273,7 @@ void loop()
 
     break;
 
-   //STATE3
+   //STATE4: Once the teste it finiched, the output are normaliced.
    case STATE_4:
    //Turn "TESTEANDO_LED" off
    //Turn "ESPERANDO_LED" on
