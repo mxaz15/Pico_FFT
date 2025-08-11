@@ -14,17 +14,17 @@
 //DEBUG
 //#define DEBUG
 //#define DEB_FFT
-//#define DEB_FREQ
-#define DEB_DMA
+#define DEB_FREQ
+//#define DEB_DMA
 //#define DEB_RESULT
 //CCONTROL VAR
 #define TIME_OUT_ON   5000       //How many time the output will be activated. 
-#define DMA_VAL_MIN   20        //Minumium acptable value of ADC
+#define DMA_VAL_MIN   65        //Minumium acptable value of ADC
 #define FREQ_MIN      400      //Frequency  to be detected
 #define FREQ_MAX      1000    //Frequency to be detected
 #define X_CONT_MIN    2      //The frequency must be present at least X_CONT_MIN
 #define X_TIME_MIN    400   //Reapete the test each 400ms
-#define X_CONT_TEST   20   //How many times the test is reapeted
+#define X_CONT_TEST   30   //How many times the test is reapeted
 
 //STATES
 #define STATE_0 0
@@ -67,7 +67,8 @@ bool ng = false;
 int testos_cnt = 0;
 //State control machine
 int state_control = STATE_3;
-int sensor_state = 0;   //Store the last sensor state
+int sensor_state = 0;   //Store the last sensor state to launch the test
+int tv_n_detected = 0; //
 int test_on = false;      //Flag to know if the test is active
 
 //Delay variables
@@ -220,9 +221,10 @@ void loop()
           pass = false;
         }
         
-        //Check if the counter register achive the max value the test wil be finished
-
-    if( testos_cnt > X_CONT_TEST || pass == true ) 
+    //Check if the counter register achive the max value the test wil be finished
+    
+    tv_n_detected = SensorRisingEdge(GPIO_SENSOR); //Check if a television is in front of the sensor
+    if( testos_cnt > X_CONT_TEST || pass == true || tv_n_detected == 1  ) 
       {
         //Reset variables, move to state 3 and wait for an other test
         testos_cnt = 0;
