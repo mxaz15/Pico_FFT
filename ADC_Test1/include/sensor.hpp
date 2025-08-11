@@ -1,2 +1,3 @@
 #include <Arduino.h>
-int Sensor_sm(int gpio);
+int SensorFallingEdge(int gpio);
+int SensorRisingEdge(int gpio);

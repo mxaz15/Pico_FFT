@@ -14,9 +14,9 @@
 //DEBUG
 //#define DEBUG
 //#define DEB_FFT
-#define DEB_FREQ
-//#define DEB_DMA
-#define DEB_RESULT
+//#define DEB_FREQ
+#define DEB_DMA
+//#define DEB_RESULT
 //CCONTROL VAR
 #define TIME_OUT_ON   5000       //How many time the output will be activated. 
 #define DMA_VAL_MIN   20        //Minumium acptable value of ADC
@@ -122,7 +122,7 @@ void loop()
     gpio_write(GPIO_NG, GPIO_LOW);
   }
   //Read sensor
-  sensor_state = Sensor_sm (GPIO_SENSOR);
+  sensor_state = SensorFallingEdge (GPIO_SENSOR);
   if (sensor_state == SENSOR_HIGH && test_on == false )
   {
     //If a TV was detected move to STATE1
