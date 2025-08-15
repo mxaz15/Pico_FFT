@@ -224,8 +224,10 @@ void loop()
     //Check if the counter register achive the max value the test wil be finished
     
     tv_n_detected = SensorRisingEdge(GPIO_SENSOR); //Check if a television is in front of the sensor
-    if( testos_cnt > X_CONT_TEST || pass == true || tv_n_detected == 1  ) 
-      {
+    //if( testos_cnt > X_CONT_TEST || pass == true || tv_n_detected == 1  )
+    if( pass == true || tv_n_detected == 1  )
+    
+    {
         //Reset variables, move to state 3 and wait for an other test
         testos_cnt = 0;
         f_max_cont = 0;
