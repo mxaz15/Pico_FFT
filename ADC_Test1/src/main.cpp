@@ -14,7 +14,7 @@
 //DEBUG
 //#define DEBUG
 //#define DEB_FFT
-#define DEB_FREQ
+//#define DEB_FREQ
 //#define DEB_DMA
 //#define DEB_RESULT
 //CCONTROL VAR
